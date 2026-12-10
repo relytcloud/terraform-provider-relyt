@@ -245,6 +245,10 @@ type Schema struct {
 	Properties map[string]*string `json:"properties,omitempty"`
 
 	TableFormat *string `json:"tableFormat,omitempty"`
+	// Cascade asks the service to drop dependent objects too (DROP SCHEMA ...
+	// CASCADE). Only sent on drop, and only when true, so requests from a
+	// configuration that never sets it are byte-for-byte what they were.
+	Cascade *bool `json:"cascade,omitempty"`
 }
 
 //type SchemaProperties struct {

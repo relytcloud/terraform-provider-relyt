@@ -22,6 +22,7 @@ type DwsuExternalSchema struct {
 	TableFormat types.String       `tfsdk:"table_format"`
 	Properties  map[string]*string `tfsdk:"properties"`
 	//Properties   ExternalSchemaProperties `tfsdk:"properties"`
+	ForceDestroy types.Bool `tfsdk:"force_destroy"`
 }
 
 //type ExternalSchemaProperties struct {
