@@ -1,4 +1,4 @@
-## Unreleased
+## 1.8.0 (December 11, 2026)
 
 FEATURES:
 
