@@ -7,6 +7,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"strings"
@@ -59,6 +60,16 @@ func (r *DwsuExternalSchemaResource) Schema(_ context.Context, _ resource.Schema
 				//	"s3_region":                schema.StringAttribute{Computed: true, Optional: true, Description: "s3_region", Default: stringdefault.StaticString("ap-east-1")},
 				//},
 				Description: "The properties of the schema."},
+			"force_destroy": schema.BoolAttribute{
+				Optional: true,
+				Computed: true,
+				Default:  booldefault.StaticBool(false),
+				Description: "Drop the objects that depend on the schema when it is destroyed or replaced (`DROP SCHEMA ... CASCADE`). " +
+					"Without it, destroying a schema that still has foreign tables fails. Dropping a foreign table removes only its mapping, " +
+					"not the data in the external catalog, but CASCADE also drops anything that depends on those tables, such as views, " +
+					"including views in other schemas. Changing this value only updates state. " +
+					"Needs a service version that supports cascade on schema drop; older versions ignore it and the drop fails as before. Default `false`.",
+			},
 		},
 	}
 }
@@ -118,6 +129,11 @@ func (r *DwsuExternalSchemaResource) Read(ctx context.Context, req resource.Read
 		resp.State.RemoveResource(ctx)
 		return
 	}
+	if externalSchema.ForceDestroy.IsNull() {
+		// Imported resources have no value yet; match the default so the
+		// next plan shows no change.
+		externalSchema.ForceDestroy = types.BoolValue(false)
+	}
 	if getExternalSchema.Properties == nil {
 		externalSchema.Properties = map[string]*string{}
 	} else {
@@ -136,7 +152,57 @@ func (r *DwsuExternalSchemaResource) Read(ctx context.Context, req resource.Read
 
 // Update updates the resource and sets the updated Terraform state on success.
 func (r *DwsuExternalSchemaResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
-	resp.Diagnostics.AddError("Not Support！", "schema not support update! please rollback your change")
+	plan := model.DwsuExternalSchema{}
+	state := model.DwsuExternalSchema{}
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	// force_destroy only matters to Delete, so a change to it alone is a
+	// state update. Anything else still cannot be changed in place.
+	if !onlyForceDestroyChanged(plan, state) {
+		resp.Diagnostics.AddError("Not Support！", "schema not support update! please rollback your change")
+		return
+	}
+	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+}
+
+// onlyForceDestroyChanged reports whether plan and state agree on every
+// attribute the service holds. table_format compares case-insensitively, as
+// its plan modifier does.
+func onlyForceDestroyChanged(plan, state model.DwsuExternalSchema) bool {
+	if !plan.Name.Equal(state.Name) || !plan.Database.Equal(state.Database) || !plan.Catalog.Equal(state.Catalog) {
+		return false
+	}
+	if plan.TableFormat.IsNull() != state.TableFormat.IsNull() ||
+		!strings.EqualFold(plan.TableFormat.ValueString(), state.TableFormat.ValueString()) {
+		return false
+	}
+	if len(plan.Properties) != len(state.Properties) {
+		return false
+	}
+	for k, pv := range plan.Properties {
+		sv, ok := state.Properties[k]
+		if !ok || (pv == nil) != (sv == nil) || (pv != nil && *pv != *sv) {
+			return false
+		}
+	}
+	return true
+}
+
+// dropSchemaErrorHint adds what to do next when the drop failed because the
+// schema still has dependent objects.
+func dropSchemaErrorHint(msg string, forceDestroy bool) string {
+	if !strings.Contains(msg, "depend on it") {
+		return ""
+	}
+	if forceDestroy {
+		return "\n\nforce_destroy is set but the service did not drop the dependent objects: " +
+			"it may not support cascade on schema drop yet. Drop the dependent objects by hand and retry."
+	}
+	return "\n\nThe schema still has dependent objects such as foreign tables. Set force_destroy = true " +
+		"(and apply it) to drop them with the schema, or drop them by hand and retry."
 }
 
 // Delete deletes the resource and removes the Terraform state on success.
@@ -154,6 +220,10 @@ func (r *DwsuExternalSchemaResource) Delete(ctx context.Context, req resource.De
 		Name:        externalSchema.Name.ValueStringPointer(),
 		Properties:  externalSchema.Properties,
 		TableFormat: externalSchema.TableFormat.ValueStringPointer(),
+	}
+	forceDestroy := externalSchema.ForceDestroy.ValueBool()
+	if forceDestroy {
+		dbSchema.Cascade = &forceDestroy
 	}
 
 	getExternalSchema, err := common.CommonRetry(ctx, func() (*client.SchemaMeta, error) {
@@ -176,7 +246,7 @@ func (r *DwsuExternalSchemaResource) Delete(ctx context.Context, req resource.De
 		if err != nil {
 			msg = err.Error()
 		}
-		resp.Diagnostics.AddError("Failed to drop schema", "error to drop schema:"+msg)
+		resp.Diagnostics.AddError("Failed to drop schema", "error to drop schema:"+msg+dropSchemaErrorHint(msg, forceDestroy))
 		return
 	}
 }

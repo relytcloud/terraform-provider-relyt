@@ -15,9 +15,11 @@ description: |-
 ```terraform
 resource "relyt_dwsu_external_schema" "ex_schema" {
   name          = "external"
-  database_name = "your_database_name"
-  catalog_name  = "your_catalog_name"
+  database      = "your_database_name"
+  catalog       = "your_catalog_name"
   table_format  = "DELTA"
+  # Drop the schema's foreign tables (and anything depending on them) on destroy/replace.
+  force_destroy = true
   properties = {
     "metastore.type"           = "glue"
     "glue.region"              = "us-east-1"
@@ -39,3 +41,7 @@ Note that the combined length of the catalog and schema values must not exceed 1
 Note that the combined length of the catalog and schema values must not exceed 127 characters.
 - `properties` (Map of String) The properties of the schema.
 - `table_format` (String) The table format of the external schema, e.g. `DELTA`. Case-insensitive: the service stores it lower-cased and the provider keeps the spelling you configured, so a value that differs only in case is not a change.
+
+### Optional
+
+- `force_destroy` (Boolean) Drop the objects that depend on the schema when it is destroyed or replaced (`DROP SCHEMA ... CASCADE`). Without it, destroying a schema that still has foreign tables fails. Dropping a foreign table removes only its mapping, not the data in the external catalog, but CASCADE also drops anything that depends on those tables, such as views, including views in other schemas. Changing this value only updates state. Needs a service version that supports cascade on schema drop; older versions ignore it and the drop fails as before. Default `false`.

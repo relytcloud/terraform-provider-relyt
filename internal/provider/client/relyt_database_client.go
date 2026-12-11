@@ -87,10 +87,21 @@ func (r *RelytDatabaseClient) CreateExternalSchema(ctx context.Context, schema S
 	return resp.Data, nil
 }
 
+// DropSchemaBody is the request body of a schema drop: the identifying fields
+// plus cascade, and cascade only when it is set to true.
+func DropSchemaBody(schema Schema) Schema {
+	body := Schema{Database: schema.Database, Catalog: schema.Catalog, Name: schema.Name}
+	if schema.Cascade != nil && *schema.Cascade {
+		cascade := true
+		body.Cascade = &cascade
+	}
+	return body
+}
+
 func (r *RelytDatabaseClient) DropSchema(ctx context.Context, schema Schema) (bool, error) {
 	resp := CommonRelytResponse[bool]{}
 	err := signedHttpRequestWithHeader(nil, ctx, r.DmsHost, "/api/catalog/schema/drop",
-		"POST", &resp, Schema{Database: schema.Database, Catalog: schema.Catalog, Name: schema.Name}, nil, nil, &r.RelytDatabaseClientConfig,
+		"POST", &resp, DropSchemaBody(schema), nil, nil, &r.RelytDatabaseClientConfig,
 		nil)
 	if err != nil {
 		return false, err

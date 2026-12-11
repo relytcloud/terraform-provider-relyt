@@ -1,3 +1,17 @@
+## Unreleased
+
+FEATURES:
+
+* `relyt_dwsu_external_schema`: new optional `force_destroy` attribute (#31).
+  When true, destroying or replacing the schema also drops its dependent
+  objects, such as foreign tables (`DROP SCHEMA ... CASCADE`); until now a
+  schema with foreign tables could not be replaced or destroyed without
+  dropping them by hand. The value is read from state at delete time, so apply
+  `force_destroy = true` before the replace or destroy that needs it. Changing
+  it alone is an in-place state update. Needs a service version that supports
+  cascade on schema drop; older versions ignore it and the drop fails as
+  before, now with a hint on what to do.
+
 ## 1.7.0 (October 21, 2026)
 
 FEATURES:
